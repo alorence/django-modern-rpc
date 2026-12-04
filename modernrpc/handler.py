@@ -7,7 +7,7 @@ from django.http import HttpRequest
 
 from modernrpc.constants import Protocol
 from modernrpc.core import RpcRequestContext
-from modernrpc.exceptions import RPCMethodNotFound
+from modernrpc.exceptions import RPCException, RPCMethodNotFound
 from modernrpc.types import RequestType, RpcErrorResult, RpcSuccessResult
 
 logger = logging.getLogger(__name__)
@@ -42,6 +42,18 @@ class RpcHandler(ABC, Generic[RequestType]):
         """Build a RpcErrorResult from the given request with given code and message. Subclasses may override this
         method to customize the output or execute additional code."""
         return self.error_result_type(request=request, code=code, message=message, data=data)
+
+    @abstractmethod
+    def serialize_error_result(self, exc: RPCException, context: RpcRequestContext) -> str | tuple[HTTPStatus, str]:
+        """
+        Serialize an error that occurred before the request could be parsed, according to the protocol implemented
+        by the concrete handler. Since no request could be read, implementations must build a dummy request object
+        to hold the error result (e.g. with a null id for JSON-RPC).
+
+        :param exc: the exception describing the error, usually an RPCParseError
+        :param context: the RPC request context
+        :return: the serialized error content, ready to be passed to RpcServer.build_response()
+        """
 
     def process_single_request(
         self, rpc_request: RequestType, context: RpcRequestContext

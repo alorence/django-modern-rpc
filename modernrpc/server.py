@@ -20,6 +20,7 @@ from modernrpc.exceptions import (
     RPCInvalidRequest,
     RPCMarshallingError,
     RPCMethodNotFound,
+    RPCParseError,
 )
 from modernrpc.handler import RpcHandler
 from modernrpc.helpers import check_flags_compatibility, first_true
@@ -245,6 +246,26 @@ class RpcServer(RegistryMixin):
                 content_type="text/plain",
             )
         return None
+
+    def decode_request_body(self, request: HttpRequest) -> str:
+        """
+        Decode the request body, using the charset declared in the Content-Type header or the server default
+        encoding.
+
+        :raise RPCParseError: if the body can't be decoded with the selected encoding
+        """
+        encoding = request.encoding or self.default_encoding
+        try:
+            return request.body.decode(encoding)
+        except UnicodeDecodeError as exc:
+            if request.encoding:
+                message = f"request body is not valid {encoding} data"
+            else:
+                message = (
+                    f"request body is not valid {encoding} data. No charset was specified in the Content-Type "
+                    f"header, so the server default encoding (MODERNRPC_DEFAULT_ENCODING) was used"
+                )
+            raise RPCParseError(message) from exc
 
     @staticmethod
     def build_response(handler: RpcHandler[RpcRequest], result_data: str | tuple[int, str]) -> HttpResponse:

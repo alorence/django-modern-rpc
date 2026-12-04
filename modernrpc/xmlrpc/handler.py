@@ -45,6 +45,11 @@ class XmlRpcHandler(RpcHandler[XmlRpcRequest]):
         serializer_kwargs: DictStrAny = serializer_config.get("kwargs", {})
         self.serializer: XmlRpcSerializer = serializer_klass(**serializer_kwargs)
 
+    def serialize_error_result(self, exc: RPCException, context: RpcRequestContext) -> str:
+        rpc_exc = context.server.on_error(exc, context)
+        dummy_request = XmlRpcRequest(method_name="")
+        return self.serializer.dumps(self.build_error_result(dummy_request, rpc_exc.code, rpc_exc.message))
+
     def process_request(self, request_body: str, context: RpcRequestContext) -> str:
         """
         Parse request and delegates to process_single_request(), catching exceptions to handle errors.

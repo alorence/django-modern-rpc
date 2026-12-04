@@ -7,7 +7,8 @@ from django.http import HttpResponse
 from django.test import AsyncRequestFactory, RequestFactory
 
 from modernrpc import RpcServer
-from modernrpc.exceptions import RPCInvalidRequest
+from modernrpc.exceptions import RPC_PARSE_ERROR, RPCInvalidRequest
+from tests.helpers import extract_jsonrpc_fault_data, extract_xmlrpc_fault_data
 
 
 class TestNonRpcResponses:
@@ -176,3 +177,143 @@ class TestJsonRpcBatchWithInvalidItems:
 
         assert len(handled) == 2
         assert all(isinstance(exc, RPCInvalidRequest) for exc in handled)
+
+
+# Strings containing characters encoded as a single byte in legacy Windows code pages. Such bytes are not valid
+# UTF-8 sequences. Note: "ń" is not part of cp1252, it is encoded with cp1250 (Central European) instead.
+NON_UTF8_STRINGS = [
+    pytest.param("Ñandú", "cp1252", id="N_tilde_upper-cp1252"),
+    pytest.param("España", "cp1252", id="n_tilde_lower-cp1252"),
+    pytest.param("Gdańsk", "cp1250", id="n_acute-cp1250"),
+]
+
+
+def build_jsonrpc_payload(value: str, encoding: str, method: str = "system.methodHelp") -> bytes:
+    payload = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": method, "params": [value]},
+        ensure_ascii=False,
+    )
+    return payload.encode(encoding)
+
+
+def build_xmlrpc_payload(value: str, encoding: str, method: str = "system.methodHelp") -> bytes:
+    payload = (
+        "<?xml version='1.0'?>"
+        "<methodCall>"
+        f"<methodName>{method}</methodName>"
+        f"<params><param><value><string>{value}</string></value></param></params>"
+        "</methodCall>"
+    )
+    return payload.encode(encoding)
+
+
+class TestNonUtf8EncodedRequests:
+    """
+    A request body encoded in cp1252 (or another legacy code page), sent without any "charset" attribute in
+    Content-Type header, can't be decoded with the default encoding (utf-8). Server must return a proper RPC error
+    response, never an HTTP 500.
+    """
+
+    @pytest.fixture
+    def server(self) -> RpcServer:
+        return RpcServer()
+
+    @pytest.mark.parametrize(("value", "encoding"), NON_UTF8_STRINGS)
+    def test_jsonrpc(self, rf: RequestFactory, server: RpcServer, value: str, encoding: str) -> None:
+        request = rf.post("/rpc", data=build_jsonrpc_payload(value, encoding), content_type="application/json")
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_jsonrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert "not valid utf-8" in message
+        # Without a charset in Content-Type, the client can't know which encoding was assumed
+        assert "MODERNRPC_DEFAULT_ENCODING" in message
+
+    @pytest.mark.parametrize(("value", "encoding"), NON_UTF8_STRINGS)
+    def test_xmlrpc(self, rf: RequestFactory, server: RpcServer, value: str, encoding: str) -> None:
+        request = rf.post("/rpc", data=build_xmlrpc_payload(value, encoding), content_type="text/xml")
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_xmlrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert "not valid utf-8" in message
+        assert "MODERNRPC_DEFAULT_ENCODING" in message
+
+    def test_jsonrpc_with_declared_charset_is_decoded(self, rf: RequestFactory, server: RpcServer) -> None:
+        """When the client declares the encoding, the body must be decoded with it and processed normally."""
+
+        @server.register_procedure
+        def echo(value: str) -> str:
+            return value
+
+        request = rf.post(
+            "/rpc",
+            data=build_jsonrpc_payload("España", "cp1252", method="echo"),
+            content_type="application/json",
+        )
+        # Set the charset afterwards: RequestFactory re-encodes bytes when the Content-Type already holds one
+        request.encoding = "iso-8859-1"
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        assert json.loads(response.content) == {"id": 1, "jsonrpc": "2.0", "result": "España"}
+
+    def test_xmlrpc_with_declared_charset_is_decoded(self, rf: RequestFactory, server: RpcServer) -> None:
+        """When the client declares the encoding, the body must be decoded with it and processed normally."""
+
+        @server.register_procedure
+        def echo(value: str) -> str:
+            return value
+
+        request = rf.post(
+            "/rpc",
+            data=build_xmlrpc_payload("España", "cp1252", method="echo"),
+            content_type="text/xml",
+        )
+        # Set the charset afterwards: RequestFactory re-encodes bytes when the Content-Type already holds one
+        request.encoding = "iso-8859-1"
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        assert b"<fault>" not in response.content
+        assert "España" in response.content.decode()
+
+
+class TestNonUtf8EncodedRequestsAsync:
+    """
+    Asynchronous version of TestNonUtf8EncodedRequests.
+    """
+
+    @pytest.fixture
+    def server(self) -> RpcServer:
+        return RpcServer()
+
+    @pytest.mark.parametrize(("value", "encoding"), NON_UTF8_STRINGS)
+    async def test_jsonrpc(self, async_rf: AsyncRequestFactory, server: RpcServer, value: str, encoding: str) -> None:
+        request = async_rf.post("/rpc", data=build_jsonrpc_payload(value, encoding), content_type="application/json")
+
+        response = await server.async_view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_jsonrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert "not valid utf-8" in message
+        assert "MODERNRPC_DEFAULT_ENCODING" in message
+
+    @pytest.mark.parametrize(("value", "encoding"), NON_UTF8_STRINGS)
+    async def test_xmlrpc(self, async_rf: AsyncRequestFactory, server: RpcServer, value: str, encoding: str) -> None:
+        request = async_rf.post("/rpc", data=build_xmlrpc_payload(value, encoding), content_type="text/xml")
+
+        response = await server.async_view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_xmlrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert "not valid utf-8" in message
+        assert "MODERNRPC_DEFAULT_ENCODING" in message
