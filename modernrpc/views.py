@@ -6,6 +6,7 @@ from django.http import HttpRequest
 from django.http.response import HttpResponse
 
 from modernrpc.core import RpcRequestContext
+from modernrpc.exceptions import RPCParseError
 
 if TYPE_CHECKING:
     from modernrpc.server import RpcServer
@@ -33,10 +34,14 @@ def handle_rpc_request(request: HttpRequest, server: "RpcServer") -> HttpRespons
             content_type="text/plain",
         )
 
-    result_data = handler.process_request(
-        request.body.decode(request.encoding or server.default_encoding),
-        RpcRequestContext(request, server, handler, handler.protocol),
-    )
+    context = RpcRequestContext(request, server, handler, handler.protocol)
+
+    try:
+        request_body = server.decode_request_body(request)
+    except RPCParseError as exc:
+        result_data = handler.serialize_error_result(exc, context)
+    else:
+        result_data = handler.process_request(request_body, context)
 
     return server.build_response(handler, result_data)
 
@@ -61,9 +66,13 @@ async def handle_rpc_request_async(request: HttpRequest, server: "RpcServer") ->
             content_type="text/plain",
         )
 
-    result_data = await handler.aprocess_request(
-        request.body.decode(request.encoding or server.default_encoding),
-        RpcRequestContext(request, server, handler, handler.protocol),
-    )
+    context = RpcRequestContext(request, server, handler, handler.protocol)
+
+    try:
+        request_body = server.decode_request_body(request)
+    except RPCParseError as exc:
+        result_data = handler.serialize_error_result(exc, context)
+    else:
+        result_data = await handler.aprocess_request(request_body, context)
 
     return server.build_response(handler, result_data)

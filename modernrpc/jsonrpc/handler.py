@@ -67,6 +67,12 @@ class JsonRpcHandler(RpcHandler[JsonRpcRequest]):
         serializer_kwargs: DictStrAny = serializer_config.get("kwargs", {})
         self.serializer: JsonRpcSerializer = serializer_klass(**serializer_kwargs)
 
+    def serialize_error_result(self, exc: RPCException, context: RpcRequestContext) -> str:
+        rpc_exc = context.server.on_error(exc, context)
+        # The JSON-RPC 2.0 specification requires a null id when the request id can't be determined
+        dummy_request = JsonRpcRequest(request_id=None, method_name="")
+        return self.serializer.dumps(self.build_error_result(dummy_request, rpc_exc.code, rpc_exc.message))
+
     def process_request(self, request_body: str, context: RpcRequestContext) -> str | tuple[HTTPStatus, str]:
         """
         Parse request and process it, according to its kind. Standard request as well as batch request is supported.
