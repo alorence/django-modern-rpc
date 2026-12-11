@@ -257,7 +257,11 @@ class RpcServer(RegistryMixin):
         encoding = request.encoding or self.default_encoding
         try:
             return request.body.decode(encoding)
-        except UnicodeDecodeError:
+
+        # Note: UnicodeError is the parent of UnicodeDecodeError and may be raised by some codecs.
+        #  Other exceptions, like TypeError (invalid argument given to bytes.decode() or LookupError (invalid codec)
+        #  must be handled globally and converted to a 500 error.
+        except UnicodeError:
             message = f'Request body cannot be parsed as "{encoding}" data. '
             if request.encoding:
                 message += (
