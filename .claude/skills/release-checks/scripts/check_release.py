@@ -1,4 +1,4 @@
-# ruff: noqa: T201, S603, S607
+# ruff: file-ignore[T201, S603, S607]
 """Mechanical pre-release checks for django-modern-rpc (stdlib only).
 
 Usage: python3 .claude/skills/release-checks/scripts/check_release.py

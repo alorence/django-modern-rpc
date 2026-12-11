@@ -1,4 +1,4 @@
-# ruff: noqa: T201
+# ruff: file-ignore[T201]
 """Report GitHub Actions used in .github/workflows and compare them with their latest release.
 
 For each `uses: owner/repo[/path]@ref` found, print the current ref, the latest release tag and the commit SHA
@@ -28,16 +28,16 @@ def latest_release(repo: str) -> str | None:
     if token := os.environ.get("GITHUB_TOKEN"):
         req.add_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
+        with urllib.request.urlopen(req, timeout=15) as resp:  # ruff: ignore[S310]
             return json.load(resp)["tag_name"]
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # ruff: ignore[BLE001]
         print(f"  ! cannot fetch latest release of {repo}: {exc}", file=sys.stderr)
         return None
 
 
 def tag_sha(repo: str, tag: str) -> str | None:
-    out = subprocess.run(  # noqa: S603
-        ["git", "ls-remote", "--tags", f"https://github.com/{repo}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"],  # noqa: S607
+    out = subprocess.run(  # ruff: ignore[S603]
+        ["git", "ls-remote", "--tags", f"https://github.com/{repo}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"],  # ruff: ignore[S607]
         capture_output=True,
         text=True,
         check=False,

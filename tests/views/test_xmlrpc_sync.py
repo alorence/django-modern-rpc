@@ -39,7 +39,7 @@ class TestXmlRpcSyncView:
     def test_invalid_xml_payload_request(self, xmlrpc_rf: XmlRpcRF, server: RpcServer, asynchronous: bool) -> None:
         method_name = "async_simple_procedure" if asynchronous else "simple_procedure"
         request = xmlrpc_rf(method_name=method_name, params=["bar", 11])
-        request._body = request.body.replace(b"<value>", b"!value>")  # noqa: SLF001
+        request._body = request.body.replace(b"<value>", b"!value>")  # ruff: ignore[SLF001]
 
         response = server.view(request)
 

@@ -61,7 +61,7 @@ class TestJsonRpcSyncView:
     def test_invalid_json_payload_request(self, jsonrpc_rf: JsonRpcRF, server: RpcServer, asynchronous: bool) -> None:
         method_name = "async_simple_procedure" if asynchronous else "simple_procedure"
         request = jsonrpc_rf(method_name=method_name, params=["bar", 11])
-        request._body = request.body.replace(b'"', b"**")  # noqa: SLF001
+        request._body = request.body.replace(b'"', b"**")  # ruff: ignore[SLF001]
 
         response = server.view(request)
 

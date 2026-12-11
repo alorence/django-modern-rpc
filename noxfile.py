@@ -79,7 +79,7 @@ def build_test_matrix():
             tags = ["tests", py.tag, dj.tag]
             if is_test_enabled_on_cicd(py):
                 tags.append("cicd-tests")
-            session_id = f"Python {py} × Django {dj}"  # noqa: RUF001, RUF003 (disable warning about ambiguous × char)
+            session_id = f"Python {py} × Django {dj}"  # ruff: ignore[RUF001, RUF003] (disable warning about ambiguous × char)
             yield nox.param(py, dj, id=session_id, tags=tags)
 
 
