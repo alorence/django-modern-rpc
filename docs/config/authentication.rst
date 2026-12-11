@@ -20,6 +20,11 @@ Key points:
 - The truthy value returned by the successful predicate is stored into RpcRequestContext.auth_result so it’s available
   to your procedure (see Accessing the authentication result below).
 
+.. note::
+   Predicates must be synchronous callables. Asynchronous predicates (``async def`` functions or objects with an
+   ``async def __call__`` method) are not supported yet: passing one to ``RpcServer``, ``RpcNamespace`` or
+   ``register_procedure`` raises a ``ValueError``. Support is planned for an upcoming minor release.
+
 .. versionchanged:: 2.0 In the previous versions, all predicates had to validate the incoming request to allow a
    procedure to be called
 

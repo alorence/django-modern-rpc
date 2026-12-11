@@ -266,3 +266,54 @@ class TestRpcNamespace:
         assert "bar" not in server.procedures
         assert "rpc.bar" not in server.procedures
         assert "rpc.dummy_procedure" not in server.procedures
+
+
+async def async_predicate(_: Any) -> bool:
+    return True
+
+
+class AsyncCallablePredicate:
+    async def __call__(self, _: Any) -> bool:
+        return True
+
+
+def sync_predicate(_: Any) -> bool:
+    return True
+
+
+ASYNC_AUTH_VALUES = [
+    async_predicate,
+    AsyncCallablePredicate(),
+    [sync_predicate, async_predicate],
+    (async_predicate,),
+]
+
+
+class TestAsyncAuthPredicates:
+    """Asynchronous authentication predicates are not supported (yet): they must be rejected at registration time"""
+
+    @pytest.mark.parametrize("auth", ASYNC_AUTH_VALUES)
+    def test_server_with_async_auth(self, auth: Any) -> None:
+        with pytest.raises(ValueError, match=r"Asynchronous authentication predicates are not supported"):
+            RpcServer(auth=auth)
+
+    @pytest.mark.parametrize("auth", ASYNC_AUTH_VALUES)
+    def test_namespace_with_async_auth(self, auth: Any) -> None:
+        with pytest.raises(ValueError, match=r"Asynchronous authentication predicates are not supported"):
+            RpcNamespace(auth=auth)
+
+    @pytest.mark.parametrize("auth", ASYNC_AUTH_VALUES)
+    def test_procedure_with_async_auth(self, auth: Any) -> None:
+        server = RpcServer()
+
+        with pytest.raises(ValueError, match=r"Asynchronous authentication predicates are not supported"):
+            server.register_procedure(dummy_procedure, auth=auth)
+
+        assert "dummy_procedure" not in server.procedures
+
+    @pytest.mark.parametrize("auth", [sync_predicate, [sync_predicate, Mock()], None])
+    def test_sync_auth_accepted(self, auth: Any) -> None:
+        server = RpcServer(auth=auth)
+        server.register_procedure(dummy_procedure, auth=auth)
+
+        assert server.procedures["dummy_procedure"].auth == auth

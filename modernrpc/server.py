@@ -4,6 +4,7 @@ from collections.abc import Callable, Coroutine
 from http import HTTPStatus
 from typing import Any
 
+from asgiref.sync import iscoroutinefunction
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import redirect
 from django.utils.log import log_response
@@ -23,7 +24,7 @@ from modernrpc.exceptions import (
     RPCParseError,
 )
 from modernrpc.handler import RpcHandler
-from modernrpc.helpers import check_flags_compatibility, first_true
+from modernrpc.helpers import check_flags_compatibility, ensure_sequence, first_true
 from modernrpc.types import AuthPredicateType, FuncOrCoro, RpcRequest
 from modernrpc.views import handle_rpc_request, handle_rpc_request_async
 
@@ -39,6 +40,7 @@ class RegistryMixin:
     """
 
     def __init__(self, auth: AuthPredicateType = NOT_SET) -> None:
+        self.check_auth_predicates(auth)
         self._registry: dict[str, ProcedureWrapper] = {}
         self.auth = auth
 
@@ -62,7 +64,7 @@ class RegistryMixin:
                      which case the server's authentication settings will be used.
         :param context_target: Specify the procedure argument name for accessing the RPC request context.
 
-        :raises ValueError: If a procedure can't be registered
+        :raises ValueError: If a procedure can't be registered, or if an asynchronous auth predicate is given
         """
 
         def decorated(func: FuncOrCoro) -> FuncOrCoro:
@@ -73,6 +75,8 @@ class RegistryMixin:
                 )
 
             auth_predicate = self.auth if auth is NOT_SET else auth
+            self.check_auth_predicates(auth_predicate)
+
             wrapper = ProcedureWrapper(
                 func, name, protocol=protocol, auth=auth_predicate, context_target=context_target
             )
@@ -94,6 +98,24 @@ class RegistryMixin:
     @property
     def procedures(self) -> dict[str, ProcedureWrapper]:
         return self._registry
+
+    @staticmethod
+    def check_auth_predicates(auth: AuthPredicateType) -> None:
+        """
+        Ensure the given authentication predicate(s) can be used to protect procedures.
+
+        :raises ValueError: If any predicate is an asynchronous callable (not supported yet)
+        """
+        if auth is NOT_SET or not auth:
+            return
+
+        for predicate in ensure_sequence(auth):
+            # ruff: ignore[B004]
+            if iscoroutinefunction(predicate) or iscoroutinefunction(getattr(predicate, "__call__", None)):
+                raise ValueError(
+                    f"Asynchronous authentication predicates are not supported yet ({predicate!r}). "
+                    "Please use a synchronous callable instead."
+                )
 
 
 class RpcNamespace(RegistryMixin):
