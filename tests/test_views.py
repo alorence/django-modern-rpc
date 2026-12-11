@@ -8,7 +8,12 @@ from django.test import AsyncRequestFactory, RequestFactory
 
 from modernrpc import RpcServer
 from modernrpc.exceptions import RPC_PARSE_ERROR, RPCInvalidRequest
-from tests.helpers import extract_jsonrpc_fault_data, extract_xmlrpc_fault_data
+from tests.helpers import (
+    extract_jsonrpc_fault_data,
+    extract_jsonrpc_success_result,
+    extract_xmlrpc_fault_data,
+    extract_xmlrpc_success_result,
+)
 
 
 class TestNonRpcResponses:
@@ -243,47 +248,6 @@ class TestNonUtf8EncodedRequests:
         assert 'cannot be parsed as "utf-8" data' in message
         assert "the default server value is used: utf-8." in message
 
-    def test_jsonrpc_with_declared_charset_is_decoded(self, rf: RequestFactory, server: RpcServer) -> None:
-        """When the client declares the encoding, the body must be decoded with it and processed normally."""
-
-        @server.register_procedure
-        def echo(value: str) -> str:
-            return value
-
-        request = rf.post(
-            "/rpc",
-            data=build_jsonrpc_payload("España", "cp1252", method="echo"),
-            content_type="application/json",
-        )
-        # Set the charset afterwards: RequestFactory re-encodes bytes when the Content-Type already holds one
-        request.encoding = "iso-8859-1"
-
-        response = server.view(request)
-
-        assert response.status_code == HTTPStatus.OK
-        assert json.loads(response.content) == {"id": 1, "jsonrpc": "2.0", "result": "España"}
-
-    def test_xmlrpc_with_declared_charset_is_decoded(self, rf: RequestFactory, server: RpcServer) -> None:
-        """When the client declares the encoding, the body must be decoded with it and processed normally."""
-
-        @server.register_procedure
-        def echo(value: str) -> str:
-            return value
-
-        request = rf.post(
-            "/rpc",
-            data=build_xmlrpc_payload("España", "cp1252", method="echo"),
-            content_type="text/xml",
-        )
-        # Set the charset afterwards: RequestFactory re-encodes bytes when the Content-Type already holds one
-        request.encoding = "iso-8859-1"
-
-        response = server.view(request)
-
-        assert response.status_code == HTTPStatus.OK
-        assert b"<fault>" not in response.content
-        assert "España" in response.content.decode()
-
 
 class TestNonUtf8EncodedRequestsAsync:
     """
@@ -317,3 +281,191 @@ class TestNonUtf8EncodedRequestsAsync:
         assert code == RPC_PARSE_ERROR
         assert 'cannot be parsed as "utf-8" data' in message
         assert "the default server value is used: utf-8." in message
+
+
+# (value, encoding): the payload is encoded with "encoding", and the same charset is declared in Content-Type
+MATCHING_CHARSETS = [
+    *NON_UTF8_STRINGS,
+    pytest.param("España", "iso-8859-1", id="n_tilde_lower-iso-8859-1"),
+    pytest.param("Gdańsk", "utf-8", id="n_acute-utf-8"),
+    pytest.param("Łódź", "utf-16", id="l_stroke-utf-16"),
+]
+
+# (value, payload_encoding, declared_charset): the payload is encoded with "payload_encoding" but "declared_charset"
+# is set in Content-Type. All these combinations produce bytes that can't be decoded with the declared charset.
+MISMATCHING_CHARSETS = [
+    pytest.param("España", "cp1252", "utf-8", id="cp1252-declared-as-utf-8"),
+    pytest.param("Gdańsk", "cp1250", "utf-8", id="cp1250-declared-as-utf-8"),
+    pytest.param("Gdańsk", "utf-8", "ascii", id="utf-8-declared-as-ascii"),
+    # "Ł" is encoded as C5 81 in UTF-8, and 0x81 is undefined in cp1252
+    pytest.param("Łódź", "utf-8", "cp1252", id="utf-8-declared-as-cp1252"),
+]
+
+
+def charset_request(factory: RequestFactory | AsyncRequestFactory, body: bytes, content_type: str) -> Any:
+    # RequestFactory.post() re-encodes the given bytes when Content-Type holds a charset other than utf-8.
+    # generic() sends the body untouched, which is required to simulate a client sending mismatching data.
+    return factory.generic("POST", "/rpc", data=body, content_type=content_type)
+
+
+class TestRequestsWithDeclaredCharset:
+    """
+    When the client declares a charset in the Content-Type header, the server must use it to decode the request body.
+    If the body can't be decoded with the declared charset, a proper RPC parse error must be returned.
+    """
+
+    @pytest.fixture
+    def server(self) -> RpcServer:
+        server = RpcServer()
+
+        @server.register_procedure
+        def echo(value: str) -> str:
+            return value
+
+        return server
+
+    @pytest.mark.parametrize(("value", "encoding"), MATCHING_CHARSETS)
+    def test_jsonrpc_matching_charset(self, rf: RequestFactory, server: RpcServer, value: str, encoding: str) -> None:
+        body = build_jsonrpc_payload(value, encoding, method="echo")
+        request = charset_request(rf, body, f"application/json; charset={encoding}")
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        assert extract_jsonrpc_success_result(response) == value
+
+    @pytest.mark.parametrize(("value", "encoding"), MATCHING_CHARSETS)
+    def test_xmlrpc_matching_charset(self, rf: RequestFactory, server: RpcServer, value: str, encoding: str) -> None:
+        body = build_xmlrpc_payload(value, encoding, method="echo")
+        request = charset_request(rf, body, f"text/xml; charset={encoding}")
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        assert extract_xmlrpc_success_result(response) == value
+
+    @pytest.mark.parametrize(("value", "payload_encoding", "declared_charset"), MISMATCHING_CHARSETS)
+    def test_jsonrpc_mismatching_charset(
+        self, rf: RequestFactory, server: RpcServer, value: str, payload_encoding: str, declared_charset: str
+    ) -> None:
+        body = build_jsonrpc_payload(value, payload_encoding, method="echo")
+        request = charset_request(rf, body, f"application/json; charset={declared_charset}")
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_jsonrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert f'cannot be parsed as "{declared_charset}" data' in message
+        assert "charset directive" in message
+        assert "default server value" not in message
+
+    @pytest.mark.parametrize(("value", "payload_encoding", "declared_charset"), MISMATCHING_CHARSETS)
+    def test_xmlrpc_mismatching_charset(
+        self, rf: RequestFactory, server: RpcServer, value: str, payload_encoding: str, declared_charset: str
+    ) -> None:
+        body = build_xmlrpc_payload(value, payload_encoding, method="echo")
+        request = charset_request(rf, body, f"text/xml; charset={declared_charset}")
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_xmlrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert f'cannot be parsed as "{declared_charset}" data' in message
+        assert "charset directive" in message
+        assert "default server value" not in message
+
+    def test_unknown_charset_falls_back_to_default(self, rf: RequestFactory, server: RpcServer) -> None:
+        """Django ignores an unknown charset, so the server default encoding is used and reported in the error."""
+        body = build_jsonrpc_payload("España", "cp1252", method="echo")
+        request = charset_request(rf, body, "application/json; charset=not-a-charset")
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_jsonrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert "the default server value is used: utf-8." in message
+
+
+class TestRequestsWithDeclaredCharsetAsync:
+    """
+    Asynchronous version of TestRequestsWithDeclaredCharset.
+    """
+
+    @pytest.fixture
+    def server(self) -> RpcServer:
+        server = RpcServer()
+
+        @server.register_procedure
+        def echo(value: str) -> str:
+            return value
+
+        return server
+
+    @pytest.mark.parametrize(("value", "encoding"), MATCHING_CHARSETS)
+    async def test_jsonrpc_matching_charset(
+        self, async_rf: AsyncRequestFactory, server: RpcServer, value: str, encoding: str
+    ) -> None:
+        body = build_jsonrpc_payload(value, encoding, method="echo")
+        request = charset_request(async_rf, body, f"application/json; charset={encoding}")
+
+        response = await server.async_view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        assert extract_jsonrpc_success_result(response) == value
+
+    @pytest.mark.parametrize(("value", "encoding"), MATCHING_CHARSETS)
+    async def test_xmlrpc_matching_charset(
+        self, async_rf: AsyncRequestFactory, server: RpcServer, value: str, encoding: str
+    ) -> None:
+        body = build_xmlrpc_payload(value, encoding, method="echo")
+        request = charset_request(async_rf, body, f"text/xml; charset={encoding}")
+
+        response = await server.async_view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        assert extract_xmlrpc_success_result(response) == value
+
+    @pytest.mark.parametrize(("value", "payload_encoding", "declared_charset"), MISMATCHING_CHARSETS)
+    async def test_jsonrpc_mismatching_charset(
+        self,
+        async_rf: AsyncRequestFactory,
+        server: RpcServer,
+        value: str,
+        payload_encoding: str,
+        declared_charset: str,
+    ) -> None:
+        body = build_jsonrpc_payload(value, payload_encoding, method="echo")
+        request = charset_request(async_rf, body, f"application/json; charset={declared_charset}")
+
+        response = await server.async_view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_jsonrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert f'cannot be parsed as "{declared_charset}" data' in message
+        assert "charset directive" in message
+        assert "default server value" not in message
+
+    @pytest.mark.parametrize(("value", "payload_encoding", "declared_charset"), MISMATCHING_CHARSETS)
+    async def test_xmlrpc_mismatching_charset(
+        self,
+        async_rf: AsyncRequestFactory,
+        server: RpcServer,
+        value: str,
+        payload_encoding: str,
+        declared_charset: str,
+    ) -> None:
+        body = build_xmlrpc_payload(value, payload_encoding, method="echo")
+        request = charset_request(async_rf, body, f"text/xml; charset={declared_charset}")
+
+        response = await server.async_view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_xmlrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert f'cannot be parsed as "{declared_charset}" data' in message
+        assert "charset directive" in message
+        assert "default server value" not in message
