@@ -78,18 +78,22 @@ default-groups = ["dev", "tests"]
 
 [dependency-groups]
 dev = [
-    "ruff ~= 0.16",
-    "jsonrpcclient ~= 4.0.3",
+    "ruff ~= 0.17",
+    "jsonrpcclient >= 4.2",
     "requests",
+    # sphinx depends on docutils, with multiple restrictions on python versions.
+    # keep marker to 0.19 for now, to update when Python 3.10 support will be dropped
     "docutils >= 0.19",
-    "markdown >= 3.5",
-    "orjson >= 3.10",
-    "msgspec >= 0.19",
-    "ujson >= 5.0",
-    "simplejson >= 3.19",
-    "python-rapidjson >= 1.20",
+    # to be increased when python 3.10 support will be dropped
+    "markdown >= 3.10",
+    "orjson >= 3.13",
+    "msgspec >= 0.23",
+    "ujson >= 6.1",
+    "simplejson >= 4.3",
+    "python-rapidjson >= 1.26",
+    # to be increased when python 3.10 support will be dropped
     "xmltodict >= 1.0",
-    "lxml >= 5.3",
+    "lxml >= 6.2",
 ]
 tests = [
     "pytest",
@@ -97,11 +101,11 @@ tests = [
     "pytest-sugar",
     "pytest-cov",
     "pytest-xdist",
-    "pytest-benchmark >= 4.0.0",
+    "pytest-benchmark >= 5.3.0",
     "pytest-asyncio",
 ]
 type-checking = [
-    "pyrefly>=1.4.1",
+    "pyrefly>=1.5.3",
     "django-stubs",
     "lxml-stubs",
     "types-defusedxml",
@@ -117,7 +121,8 @@ docs = [
     "sphinx >= 8.2; python_version >= '3.11'",
     "sphinx-book-theme >= 1.1.0",
     "sphinx-autobuild",
-    "sphinx-design >= 0.5.0",
+    # to be increased when python 3.10 support will be dropped
+    "sphinx-design >= 0.6.0",
     "sphinx-inline-tabs >= 2025.12.21.14",
     "myst-parser",
 ]
