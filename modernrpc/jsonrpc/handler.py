@@ -160,6 +160,29 @@ class JsonRpcHandler(RpcHandler[JsonRpcRequest]):
         fake_request = JsonRpcRequest(request_id=None, method_name="")
         return self.build_error_result(fake_request, rpc_exc.code, rpc_exc.message)
 
+    def serialize_batch_results(self, results: list[JsonRpcResult], context: RpcRequestContext) -> str:
+        """
+        Serialize the results of a batch request.
+
+        If the whole list can't be serialized, each result is serialized separately: the ones that fail are replaced
+        by an Internal Error response, so other results of the batch are not affected.
+        """
+        try:
+            return self.serializer.dumps(results)
+        except RPCException:
+            pass
+
+        serialized_items = [self._serialize_batch_item(result, context) for result in results]
+        return f"[{','.join(serialized_items)}]"
+
+    def _serialize_batch_item(self, result: JsonRpcResult, context: RpcRequestContext) -> str:
+        """Serialize a single result of a batch request, or the Internal Error response if it can't be serialized"""
+        try:
+            return self.serializer.dumps(result)
+        except RPCException as exc:
+            rpc_exc = context.server.on_error(exc, context)
+            return self.serializer.dumps(self.build_error_result(result.request, rpc_exc.code, rpc_exc.message))
+
     def process_batch_request(
         self, requests: list[JsonRpcBatchItem], context: RpcRequestContext
     ) -> str | tuple[HTTPStatus, str]:
@@ -176,7 +199,7 @@ class JsonRpcHandler(RpcHandler[JsonRpcRequest]):
 
         # Return JSON-serialized response list
         if filtered_results:
-            return self.serializer.dumps(filtered_results)
+            return self.serialize_batch_results(filtered_results, context)
 
         # Notifications-only batch request returns 204 no content
         return HTTPStatus.NO_CONTENT, ""
@@ -199,7 +222,7 @@ class JsonRpcHandler(RpcHandler[JsonRpcRequest]):
 
         # Return JSON-serialized response list
         if filtered_results:
-            return self.serializer.dumps(filtered_results)
+            return self.serialize_batch_results(filtered_results, context)
 
         # Notifications-only batch request returns 204 no content
         return HTTPStatus.NO_CONTENT, ""

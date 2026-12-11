@@ -199,6 +199,33 @@ class TestJsonRpcSyncBatch:
         assert len(data) == 26
         cast("Mock", server.on_error).assert_called()
 
+    def test_jsonrpc_batch_unserializable_result(
+        self, jsonrpc_batch_rf: JsonRpcBatchRF, server: RpcServer, asynchronous: bool
+    ) -> None:
+        """An item whose result can't be serialized gets an Internal Error, other items of the batch are not affected"""
+        prefix = "async_" if asynchronous else ""
+        request = jsonrpc_batch_rf(
+            requests=[
+                (f"{prefix}simple_procedure", ("xxx", 20), False),
+                (f"{prefix}unserializable_result_procedure", (), False),
+                (f"{prefix}simple_procedure", ("yyy", 30), False),
+                (f"{prefix}unserializable_result_procedure", (), True),
+            ]
+        )
+        request_ids = [item.get("id") for item in json.loads(request.body)]
+
+        response = server.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        results = {item["id"]: item for item in json.loads(response.content)}
+        assert len(results) == 3
+        assert results[request_ids[0]]["result"] == "foo='xxx' bar=20"
+        assert results[request_ids[1]]["error"] == {"code": RPC_INTERNAL_ERROR, "message": "Internal error"}
+        assert "result" not in results[request_ids[1]]
+        assert results[request_ids[2]]["result"] == "foo='yyy' bar=30"
+        # The notification is not part of the response, its result is never serialized
+        cast("Mock", server.on_error).assert_called_once()
+
     def test_jsonrpc_batch_all_notif(
         self, jsonrpc_batch_rf: JsonRpcBatchRF, server: RpcServer, asynchronous: bool
     ) -> None:

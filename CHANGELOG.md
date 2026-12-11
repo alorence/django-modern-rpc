@@ -11,6 +11,9 @@
   when a client sent a non UTF-8 body (e.g. cp1252 from Windows PowerShell) without any charset in the `Content-Type`
   header. The error message indicates which encoding was used: the charset declared in `Content-Type`, or the server
   default encoding when none is declared (#215, #218). Thanks to @atodorov
+- In a JSON-RPC batch request, a procedure returning a result that can't be serialized no longer causes an HTTP 500
+  error for the whole batch. An Internal Error (`-32603`) is returned for the corresponding item only, other results
+  of the batch are returned as usual.
 - Asynchronous authentication predicates were never awaited: the returned coroutine object, always truthy, granted
   access to the procedure. Such predicates are now rejected with a `ValueError` when passed to `RpcServer`,
   `RpcNamespace` or `register_procedure()`. Support for asynchronous predicates is planned for an upcoming minor
