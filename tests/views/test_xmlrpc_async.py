@@ -50,6 +50,22 @@ class TestXmlRpcAsyncView:
         assert "Parse error, unable to read the request:" in message
         cast("Mock", server.on_error).assert_called_once()
 
+    async def test_xml_declaration_only_request(
+        self, xmlrpc_rf: XmlRpcRF, server: RpcServer, asynchronous: bool
+    ) -> None:
+        """A body containing only the XML declaration (no root element) must return a Parse Error, not an HTTP 500"""
+        method_name = "async_simple_procedure" if asynchronous else "simple_procedure"
+        request = xmlrpc_rf(method_name=method_name, params=["bar", 11])
+        request._body = b'<?xml version="1.0" encoding="UTF-8"?>'  # ruff: ignore[SLF001]
+
+        response = await server.async_view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        code, message = extract_xmlrpc_fault_data(response)
+        assert code == RPC_PARSE_ERROR
+        assert "Parse error, unable to read the request:" in message
+        cast("Mock", server.on_error).assert_called_once()
+
     async def test_invalid_params(self, xmlrpc_rf: XmlRpcRF, server: RpcServer, asynchronous: bool):
         method_name = "async_simple_procedure" if asynchronous else "simple_procedure"
         request = xmlrpc_rf(method_name=method_name, params=["bar", "baz", -111])

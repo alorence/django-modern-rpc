@@ -11,6 +11,11 @@
   when a client sent a non UTF-8 body (e.g. cp1252 from Windows PowerShell) without any charset in the `Content-Type`
   header. The error message indicates which encoding was used: the charset declared in `Content-Type`, or the server
   default encoding when none is declared (#215, #218). Thanks to @atodorov
+- With the lxml XML-RPC backend, a request whose XML declaration includes an encoding (e.g.
+  `<?xml version="1.0" encoding="UTF-8"?>`) caused an HTTP 500 error, even when the request was valid. Such requests
+  are now handled like with other backends: the declared encoding is ignored since the request body is already decoded
+  using the charset from `Content-Type` (or the server default encoding). An invalid payload now returns a proper
+  Parse Error (`-32700`).
 - In a JSON-RPC batch request, a procedure returning a result that can't be serialized no longer causes an HTTP 500
   error for the whole batch. An Internal Error (`-32603`) is returned for the corresponding item only, other results
   of the batch are returned as usual.

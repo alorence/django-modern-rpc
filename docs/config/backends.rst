@@ -272,8 +272,10 @@ Unmarshaller / Deserializer
   unmarshaller. Defaults to ``lxml.etree._Element``.
 - ``load_parser_kwargs``: keyword arguments passed to ``lxml.etree.XMLParser``. Secure defaults are applied:
   ``resolve_entities=False``, ``no_network=True``, ``dtd_validation=False``, ``load_dtd=False``, ``huge_tree=False``.
+  ``encoding`` is also set to ``"utf-8"``: the request body, already decoded by the server, is passed to lxml as UTF-8
+  bytes, so the encoding declared in the XML prolog must be ignored.
 - ``load_kwargs``: additional arguments forwarded to ``lxml.etree.fromstring`` (the constructed parser is injected by
-  the backend).
+  the backend). If you provide your own ``parser`` here, create it with ``encoding="utf-8"``.
 
 Example:
 

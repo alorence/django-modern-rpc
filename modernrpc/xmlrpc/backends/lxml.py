@@ -37,6 +37,9 @@ class LxmlDeserializer:
         self.load_parser_kwargs.setdefault("dtd_validation", False)  # Disable DTD validation
         self.load_parser_kwargs.setdefault("load_dtd", False)  # Disable DTD loading
         self.load_parser_kwargs.setdefault("huge_tree", False)  # Prevent the billion-laugh attack
+        # The request body is already decoded when it reaches the deserializer, and it is given to lxml as UTF-8 bytes
+        # (see loads()). The encoding declared in the XML prolog, if any, must be ignored
+        self.load_parser_kwargs.setdefault("encoding", "utf-8")
 
         self.load_kwargs = load_kwargs or {}
 
@@ -51,8 +54,10 @@ class LxmlDeserializer:
             self.load_kwargs["parser"] = parser
 
         try:
-            root_obj: _Element = lxml.etree.fromstring(data, **self.load_kwargs)
-        except lxml.etree.XMLSyntaxError as exc:
+            # lxml refuses str input with an encoding declaration in the XML prolog (ValueError), so data is always
+            # given as bytes, parsed as UTF-8 by the default parser
+            root_obj: _Element = lxml.etree.fromstring(data.encode("utf-8"), **self.load_kwargs)
+        except (lxml.etree.XMLSyntaxError, ValueError) as exc:
             raise RPCParseError(str(exc)) from exc
 
         try:

@@ -288,6 +288,34 @@ class TestXmlRpcDeserializer:
         with pytest.raises(RPCParseError):
             xml_deserializer.loads(payload)
 
+    @pytest.mark.parametrize(
+        "payload",
+        ['<?xml version="1.0" encoding="UTF-8"?>', '<?xml version="1.0"?>', ""],
+        ids=["declaration-with-encoding", "declaration-only", "empty"],
+    )
+    def test_no_root_element(self, xml_deserializer: XmlRpcDeserializer, payload: str) -> None:
+        with pytest.raises(RPCParseError):
+            xml_deserializer.loads(payload)
+
+    @pytest.mark.parametrize("declared_encoding", ["UTF-8", "utf-8", "ISO-8859-1", "us-ascii"])
+    def test_encoding_declaration_is_ignored(
+        self, xml_deserializer: XmlRpcDeserializer, declared_encoding: str
+    ) -> None:
+        """Request body is already decoded when given to the deserializer: the declared encoding must be ignored"""
+        payload = inspect.cleandoc(f"""
+            <?xml version="1.0" encoding="{declared_encoding}"?>
+            <methodCall>
+              <methodName>foo.bar</methodName>
+              <params>
+                <param><value><string>é€ü</string></value></param>
+              </params>
+            </methodCall>
+        """)
+        request = xml_deserializer.loads(payload)
+
+        assert request.method_name == "foo.bar"
+        assert request.args == ["é€ü"]
+
     def test_missing_root_tag(self, request: pytest.FixtureRequest, xml_deserializer: XmlRpcDeserializer) -> None:
         if "PythonXmlRpc" in xml_deserializer.__class__.__name__:
             marker = pytest.mark.xfail(
