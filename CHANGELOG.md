@@ -1,5 +1,17 @@
 # Changelog
 
+## Next release
+
+**Release date: unknown**
+
+### Fixes
+
+- A request body that can't be decoded with the expected encoding no longer causes an HTTP 500 error. A proper Parse
+  Error (`-32700`) is now returned, using the protocol of the request (JSON-RPC or XML-RPC). This typically happened
+  when a client sent a non UTF-8 body (e.g. cp1252 from Windows PowerShell) without any charset in the `Content-Type`
+  header. The error message indicates which encoding was used: the charset declared in `Content-Type`, or the server
+  default encoding when none is declared (#215, #218). Thanks to @atodorov
+
 ## v2.2.0
 
 **Release date: 2026-11-09**
