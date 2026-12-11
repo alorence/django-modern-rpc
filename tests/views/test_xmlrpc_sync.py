@@ -4,8 +4,19 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from modernrpc import RpcServer
-from modernrpc.exceptions import RPC_INTERNAL_ERROR, RPC_INVALID_PARAMS, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR
-from tests.helpers import XmlRpcRF, extract_xmlrpc_fault_data, extract_xmlrpc_success_result
+from modernrpc.exceptions import (
+    RPC_INTERNAL_ERROR,
+    RPC_INVALID_PARAMS,
+    RPC_INVALID_REQUEST,
+    RPC_METHOD_NOT_FOUND,
+    RPC_PARSE_ERROR,
+)
+from tests.helpers import (
+    INVALID_MULTICALL_CALLS,
+    XmlRpcRF,
+    extract_xmlrpc_fault_data,
+    extract_xmlrpc_success_result,
+)
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
@@ -197,6 +208,31 @@ class TestXmlRpcSyncMulticall:
         assert result[0] == ["foo='xxx' bar=20"]
         assert isinstance(result[1], list)  # listMethods returns a list
         cast("Mock", server_using_sync_or_async_multicall.on_error).assert_not_called()
+
+    @pytest.mark.parametrize("case", list(INVALID_MULTICALL_CALLS))
+    def test_multicall_invalid_call(
+        self, xmlrpc_rf: XmlRpcRF, server_using_sync_or_async_multicall: RpcServer, case: str
+    ) -> None:
+        """An invalid call struct returns a fault for this call only, other calls of the multicall are not affected"""
+        invalid_call, expected_message = INVALID_MULTICALL_CALLS[case]
+        mc_params = [
+            [
+                {"methodName": "simple_procedure", "params": ("xxx", 20)},
+                invalid_call,
+                {"methodName": "async_simple_procedure", "params": ("yyy", 30)},
+            ]
+        ]
+        request = xmlrpc_rf(method_name="system.multicall", params=mc_params)
+
+        response = server_using_sync_or_async_multicall.view(request)
+
+        assert response.status_code == HTTPStatus.OK
+        assert extract_xmlrpc_success_result(response) == [
+            ["foo='xxx' bar=20"],
+            {"faultCode": RPC_INVALID_REQUEST, "faultString": f"Invalid request: {expected_message}"},
+            ["foo='yyy' bar=30"],
+        ]
+        cast("Mock", server_using_sync_or_async_multicall.on_error).assert_called_once()
 
     def test_multicall_invalid_params_1(
         self, xmlrpc_rf: XmlRpcRF, server_using_sync_or_async_multicall: RpcServer

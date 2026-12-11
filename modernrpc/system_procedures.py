@@ -4,7 +4,7 @@ from typing import Any, TypeAlias
 
 from modernrpc import Protocol, RpcNamespace, RpcRequestContext
 from modernrpc.config import settings
-from modernrpc.exceptions import RPC_INVALID_REQUEST, RPCInvalidParams
+from modernrpc.exceptions import RPC_INVALID_REQUEST, RPCInvalidParams, RPCInvalidRequest
 from modernrpc.types import RpcErrorResult, RpcRequest, RpcSuccessResult
 from modernrpc.xmlrpc.handler import XmlRpcRequest
 
@@ -14,6 +14,8 @@ MULTICALL_NAME = "system.multicall"
 RECURSIVE_MULTICALL_ERROR = "Invalid request: recursive system.multicall forbidden"
 
 MulticallResult: TypeAlias = RpcSuccessResult[RpcRequest] | RpcErrorResult[RpcRequest]
+# An item of a multicall: a valid request, or the error raised while validating the corresponding call struct
+MulticallItem: TypeAlias = XmlRpcRequest | RPCInvalidRequest
 
 
 @system.register_procedure(name="listMethods", context_target="_ctx")
@@ -62,12 +64,44 @@ def __system_method_help(method_name: str, _ctx: RpcRequestContext):
     return method.text_doc
 
 
-def _check_multicall_args(calls: Any, ctx: RpcRequestContext) -> list[XmlRpcRequest]:
+def _build_multicall_item(call: Any) -> MulticallItem:
+    """
+    Build the request corresponding to a single call struct of system.multicall. When the struct is invalid, the
+    corresponding error is returned instead of being raised: the other calls must not be affected.
+    """
+    if not isinstance(call, dict):
+        return RPCInvalidRequest(f"system.multicall call should be a struct, {type(call).__name__} given")
+
+    if "methodName" not in call:
+        return RPCInvalidRequest('system.multicall call should have a "methodName" member')
+
+    method_name = call["methodName"]
+    if not isinstance(method_name, str):
+        return RPCInvalidRequest(
+            f'system.multicall call "methodName" should be a string, {type(method_name).__name__} given'
+        )
+
+    params = call.get("params")
+    if params is None:
+        return XmlRpcRequest(method_name)
+    if not isinstance(params, (list, tuple)):
+        return RPCInvalidRequest(f'system.multicall call "params" should be an array, {type(params).__name__} given')
+
+    return XmlRpcRequest(method_name, list(params))
+
+
+def _check_multicall_args(calls: Any, ctx: RpcRequestContext) -> list[MulticallItem]:
     """Validate system.multicall argument and build the list of requests to process."""
     if not isinstance(calls, list):
         raise RPCInvalidParams(f"system.multicall first argument should be a list, {type(calls).__name__} given.")
     ctx.server.check_batch_size(len(calls))
-    return [XmlRpcRequest(call.get("methodName"), call.get("params") or []) for call in calls]
+    return [_build_multicall_item(call) for call in calls]
+
+
+def _invalid_call_error(exc: RPCInvalidRequest, ctx: RpcRequestContext) -> MulticallResult:
+    rpc_exc = ctx.server.on_error(exc, ctx)
+    request = XmlRpcRequest(method_name="")
+    return RpcErrorResult(request=request, code=rpc_exc.code, message=rpc_exc.message, data=rpc_exc.data)
 
 
 def _recursive_multicall_error(request: RpcRequest) -> MulticallResult:
@@ -96,7 +130,9 @@ if settings.MODERNRPC_XMLRPC_ASYNC_MULTICALL:
         """
         requests = _check_multicall_args(calls, _ctx)
 
-        async def process(request: XmlRpcRequest) -> MulticallResult:
+        async def process(request: MulticallItem) -> MulticallResult:
+            if isinstance(request, RPCInvalidRequest):
+                return _invalid_call_error(request, _ctx)
             if request.method_name == MULTICALL_NAME:
                 return _recursive_multicall_error(request)
             return await _ctx.handler.aprocess_single_request(request, _ctx)
@@ -115,10 +151,12 @@ else:
         :return: An array containing the result of each procedure call
         """
         requests = _check_multicall_args(calls, _ctx)
-        results = (
-            _recursive_multicall_error(request)
-            if request.method_name == MULTICALL_NAME
-            else _ctx.handler.process_single_request(request, _ctx)
-            for request in requests
-        )
-        return _format_multicall_results(results)
+
+        def process(request: MulticallItem) -> MulticallResult:
+            if isinstance(request, RPCInvalidRequest):
+                return _invalid_call_error(request, _ctx)
+            if request.method_name == MULTICALL_NAME:
+                return _recursive_multicall_error(request)
+            return _ctx.handler.process_single_request(request, _ctx)
+
+        return _format_multicall_results(process(request) for request in requests)

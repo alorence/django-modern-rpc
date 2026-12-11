@@ -11,6 +11,10 @@
   when a client sent a non UTF-8 body (e.g. cp1252 from Windows PowerShell) without any charset in the `Content-Type`
   header. The error message indicates which encoding was used: the charset declared in `Content-Type`, or the server
   default encoding when none is declared (#215, #218). Thanks to @atodorov
+- Each call struct given to `system.multicall` is now validated separately. A call that is not a struct, has no
+  `methodName` string member, or whose `params` member is not an array now returns an Invalid Request fault
+  (`-32600`) for this call only. Previously, a call that was not a struct made the whole multicall fail, and a string
+  or struct `params` was unpacked as positional arguments of the procedure.
 - With the lxml XML-RPC backend, a request whose XML declaration includes an encoding (e.g.
   `<?xml version="1.0" encoding="UTF-8"?>`) caused an HTTP 500 error, even when the request was valid. Such requests
   are now handled like with other backends: the declared encoding is ignored since the request body is already decoded

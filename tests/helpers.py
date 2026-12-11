@@ -151,3 +151,32 @@ def extract_jsonrpc_fault_data(response: HttpResponse) -> tuple[int, str]:
         raise Failed(f'Unable to extract error message from payload "{response_data}"') from e
 
     return err_code, message
+
+
+# Invalid call structs for system.multicall, with the expected message of the corresponding fault
+INVALID_MULTICALL_CALLS = {
+    "call-str": ("simple_procedure", "system.multicall call should be a struct, str given"),
+    "call-array": (["simple_procedure", ["x", 1]], "system.multicall call should be a struct, list given"),
+    "call-int": (5, "system.multicall call should be a struct, int given"),
+    "missing-methodName": ({"params": ["x", 1]}, 'system.multicall call should have a "methodName" member'),
+    "methodName-int": (
+        {"methodName": 5, "params": ["x", 1]},
+        'system.multicall call "methodName" should be a string, int given',
+    ),
+    "methodName-array": (
+        {"methodName": ["simple_procedure"], "params": ["x", 1]},
+        'system.multicall call "methodName" should be a string, list given',
+    ),
+    "params-str": (
+        {"methodName": "simple_procedure", "params": "ab"},
+        'system.multicall call "params" should be an array, str given',
+    ),
+    "params-struct": (
+        {"methodName": "simple_procedure", "params": {"foo": "x", "bar": 1}},
+        'system.multicall call "params" should be an array, dict given',
+    ),
+    "params-int": (
+        {"methodName": "simple_procedure", "params": 5},
+        'system.multicall call "params" should be an array, int given',
+    ),
+}
